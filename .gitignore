@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# macOS
+.DS_Store
+
+# Secrets
+.env
+.streamlit/secrets.toml
+
+# Bank statements: never commit real financial data
+private/
+*.csv
+*.xlsx
+*.xls
+*.pdf
+!data/sample_statement.csv
