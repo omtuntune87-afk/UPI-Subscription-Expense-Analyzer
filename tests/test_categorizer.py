@@ -258,7 +258,7 @@ def test_dataframe_adds_extractor_fields_and_category(categorized_sample):
     frame = load_sample_statement()
     assert len(categorized_sample) == len(frame) == 27
     assert list(categorized_sample.columns) == [*CANONICAL_COLUMNS, *NEW_COLUMNS]
-    assert categorized_sample.loc[1, "merchant"] == "Netflix Com"
+    assert categorized_sample.loc[1, "merchant"] == "Netflix"
     assert bool(categorized_sample.loc[1, "is_autopay_tag"]) is True
     assert categorized_sample.loc[1, "payment_mode"] == "UPI"
 

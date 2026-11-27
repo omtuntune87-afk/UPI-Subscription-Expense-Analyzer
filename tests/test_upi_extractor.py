@@ -110,8 +110,8 @@ def test_upi_vpa(narration, expected):
     [
         (ZOMATO, "Zomato"),
         ("UPI-SWIGGY-12345-PAYTM", "Swiggy"),
-        (NETFLIX, "Netflix Com"),
-        ("UPI/DR/424515838634/SPOTIFY INDIA/HDFC/spotify@okaxis/AutoPay", "Spotify India"),
+        (NETFLIX, "Netflix"),
+        ("UPI/DR/424515838634/SPOTIFY INDIA/HDFC/spotify@okaxis/AutoPay", "Spotify"),
         ("UPI/DR/424523757951/JIO FIBER/ICICI/jiofiber@icici/Broadband Bill", "Jio Fiber"),
         ("UPI/DR/424618789755/AMAZON PAY/ICICI/amazon@apl/Shopping", "Amazon Pay"),
         ("UPI/DR/424563354536/RAHUL SHARMA/SBI/rahul.sharma@oksbi/Dinner Split", "Rahul Sharma"),
@@ -131,6 +131,24 @@ def test_merchant(narration, expected):
     assert extract_upi_details(narration)["merchant"] == expected
 
 
+@pytest.mark.parametrize(
+    ("narration", "expected"),
+    [
+        ("UPI/DR/1/NETFLIX COM/HDFC", "Netflix"),
+        ("upi/dr/1/spotify india/hdfc", "Spotify"),
+        ("UPI/DR/1/Uber India/HDFC/Trip", "Uber"),
+        ("UPI/DR/1/Payment/netflix.com@okaxis", "Netflix"),
+    ],
+)
+def test_merchant_aliases_are_applied_to_the_whole_cleaned_name(narration, expected):
+    assert extract_upi_details(narration)["merchant"] == expected
+
+
+@pytest.mark.parametrize("narration", ["Netflix Com Store", "Spotify India Store", "Air India"])
+def test_merchant_aliases_do_not_strip_generic_words(narration):
+    assert extract_upi_details(narration)["merchant"] == narration
+
+
 @pytest.mark.parametrize("narration", [ZOMATO, "UPI-SWIGGY-12345-PAYTM"])
 def test_merchant_excludes_reference_numbers_and_bank_codes(narration):
     merchant = extract_upi_details(narration)["merchant"]
@@ -146,7 +164,7 @@ def test_sample_statement_rows_are_all_enriched():
     assert len(details) == len(frame)
     assert "Unknown" not in set(details["merchant"])
     assert set(details["payment_mode"]) <= {"UPI", "NEFT/IMPS", "Card", "Auto-Debit/SI", "Other"}
-    assert details.loc[1, "merchant"] == "Netflix Com"
+    assert details.loc[1, "merchant"] == "Netflix"
     assert bool(details.loc[1, "is_autopay_tag"]) is True
     assert details.loc[0, "payment_mode"] == "NEFT/IMPS"
 

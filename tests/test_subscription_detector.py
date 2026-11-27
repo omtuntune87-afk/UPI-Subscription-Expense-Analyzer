@@ -33,9 +33,9 @@ def test_sample_statement_subscriptions_are_exact():
     result = detect_subscriptions(load_sample_statement())
 
     assert list(result.columns) == list(OUTPUT_COLUMNS)
-    assert sorted(result["merchant"]) == ["Jio Fiber", "Netflix Com", "Spotify India"]
+    assert sorted(result["merchant"]) == ["Jio Fiber", "Netflix", "Spotify"]
     by_name = result.set_index("merchant")
-    assert by_name.loc["Netflix Com"].to_dict() == {
+    assert by_name.loc["Netflix"].to_dict() == {
         "category": ENTERTAINMENT_SUBSCRIPTIONS,
         "avg_amount": 649.0,
         "frequency": "Monthly",
@@ -43,7 +43,7 @@ def test_sample_statement_subscriptions_are_exact():
         "next_expected_date": pd.Timestamp("2026-11-03"),
         "annualized_cost": 7788.0,
     }
-    assert by_name.loc["Spotify India"].to_dict() == {
+    assert by_name.loc["Spotify"].to_dict() == {
         "category": ENTERTAINMENT_SUBSCRIPTIONS,
         "avg_amount": 119.0,
         "frequency": "Monthly",
@@ -64,9 +64,7 @@ def test_sample_statement_subscriptions_are_exact():
 def test_everyday_categories_from_sample_are_not_reported():
     result = detect_subscriptions(load_sample_statement())
 
-    assert not {"Zomato", "Swiggy", "Uber India", "Amazon Pay", "Rahul Sharma"} & set(
-        result["merchant"]
-    )
+    assert not {"Zomato", "Swiggy", "Uber", "Amazon Pay", "Rahul Sharma"} & set(result["merchant"])
 
 
 def test_deposits_are_ignored():
@@ -198,7 +196,7 @@ def test_merchant_grouping_is_case_insensitive():
 
     result = detect_subscriptions(frame)
     assert len(result) == 1
-    assert result.loc[0, "merchant"] == "Netflix Com"
+    assert result.loc[0, "merchant"] == "Netflix"
     assert result.loc[0, "avg_amount"] == 150.0
 
 
@@ -245,4 +243,4 @@ def test_input_frame_is_not_modified():
 
 def test_invalid_custom_rule_is_rejected():
     with pytest.raises(ValueError, match="Unknown category"):
-        detect_subscriptions(load_sample_statement(), custom_rules={"Netflix Com": "Nope"})
+        detect_subscriptions(load_sample_statement(), custom_rules={"Netflix": "Nope"})

@@ -152,6 +152,14 @@ CITY_WORDS = frozenset(
 # Longest names first, so "NEW DELHI" is stripped as one city rather than just "DELHI".
 CITY_ENTRIES = tuple(sorted(CITY_WORDS, key=lambda city: len(city.split()), reverse=True))
 
+# Whole-name aliases for the three brands that banks commonly append a country or
+# descriptor word to. Keys are casefolded; no generic suffix stripping is performed.
+MERCHANT_ALIASES = {
+    "netflix com": "Netflix",
+    "spotify india": "Spotify",
+    "uber india": "Uber",
+}
+
 
 def extract_upi_details(narration: str | None) -> UpiDetails:
     """Return payment mode, merchant, VPA and autopay flag for one narration.
@@ -205,7 +213,7 @@ def _extract_merchant(text: str) -> str:
     # "Lunch Order" come afterwards, so the first clean token wins.
     for token in tokens:
         if not _is_noise(token):
-            if cleaned := _tidy(token):
+            if cleaned := _clean_merchant(token):
                 return cleaned
 
     # If every token was generic (e.g. "Payment"), the VPA local part is the best
@@ -213,13 +221,13 @@ def _extract_merchant(text: str) -> str:
     if vpa := _extract_vpa(text):
         local_name = re.sub(r"[.+]", " ", vpa.split("@", 1)[0])
         if not _is_noise(local_name):
-            if cleaned := _tidy(local_name):
+            if cleaned := _clean_merchant(local_name):
                 return cleaned
 
     # Some narrations only contain provider names (e.g. a Paytm wallet debit).
     for token in tokens:
         if not _is_hard_noise(token) and not _is_generic(token) and not _is_city(token):
-            if cleaned := _tidy(token):
+            if cleaned := _clean_merchant(token):
                 return cleaned
 
     return "Unknown"
@@ -326,3 +334,9 @@ def _tidy(token: str) -> str:
     cleaned = _strip_trailing_city(cleaned)
     cleaned = re.sub(r"^[^\w]+|[^\w]+$", "", cleaned)
     return LEGAL_SUFFIX_RE.sub("", cleaned).strip().title()
+
+
+def _clean_merchant(token: str) -> str:
+    """Tidy a candidate name, then apply an explicit whole-name alias."""
+    cleaned = _tidy(token)
+    return MERCHANT_ALIASES.get(cleaned.casefold(), cleaned) if cleaned else ""
