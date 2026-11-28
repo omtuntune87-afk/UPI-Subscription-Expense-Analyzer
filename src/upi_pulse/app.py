@@ -116,6 +116,18 @@ LEDGER_DTYPES = {
 OVERRIDES_KEY = "merchant_overrides"
 UPLOAD_TOKEN_KEY = "upload_token"
 SOURCE_KEY = "data_source"
+CATEGORY_KEY = "category_filter"
+DATE_KEY = "date_filter"
+SEARCH_KEY = "ledger_search"
+RESET_KEYS = (
+    OVERRIDES_KEY,
+    CATEGORY_KEY,
+    DATE_KEY,
+    SEARCH_KEY,
+    "override_merchant",
+    "override_category",
+)
+FORMULA_PREFIXES = ("=", "+", "-", "@")
 CATEGORY_FILTER_HELP = (
     "Empty selection means All categories. Filters only the category donut and the ledger. "
     "Income, savings, monthly trends and subscriptions stay unfiltered, so the KPIs "
@@ -140,7 +152,11 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
 
-    raw, source_label = _load_statement()
+    loaded = _load_statement()
+    if loaded is None:
+        _render_welcome()
+        return
+    raw, source_label = loaded
     if raw.empty:
         st.error("This statement has no transactions to analyse.")
         return
@@ -151,6 +167,7 @@ def main() -> None:
     start, end = _date_range(raw)
     selected_categories = st.sidebar.multiselect(
         "Categories",
+        key=CATEGORY_KEY,
         options=sorted(CATEGORIES),
         default=[],
         placeholder=CATEGORY_PLACEHOLDER,
@@ -173,7 +190,21 @@ def main() -> None:
     _render_ledger(category_frame)
 
 
-def _load_statement() -> tuple[pd.DataFrame, str]:
+def _render_welcome() -> None:
+    st.title(APP_TITLE)
+    st.caption(TAGLINE)
+    st.info("Upload a CSV, XLSX or PDF statement, or click Load Sample Statement to try it.")
+    st.caption(PRIVACY_NOTE)
+
+
+def _set_source(source: str | None) -> None:
+    """Switch data source and clear state that belongs to the previous statement."""
+    st.session_state[SOURCE_KEY] = source
+    for key in RESET_KEYS:
+        st.session_state.pop(key, None)
+
+
+def _load_statement() -> tuple[pd.DataFrame, str] | None:
     st.sidebar.header("1. Statement")
     uploaded = st.sidebar.file_uploader(
         "Upload a bank statement",
@@ -186,12 +217,16 @@ def _load_statement() -> tuple[pd.DataFrame, str]:
         help="Only needed for a password-protected PDF.",
     )
 
-    token = None if uploaded is None else f"{uploaded.name}:{getattr(uploaded, 'size', '')}"
+    token = None if uploaded is None else uploaded.file_id
     if token != st.session_state.get(UPLOAD_TOKEN_KEY):
         st.session_state[UPLOAD_TOKEN_KEY] = token
-        st.session_state[SOURCE_KEY] = "upload" if uploaded is not None else "sample"
+        if uploaded is not None:
+            _set_source("upload")
+        elif st.session_state.get(SOURCE_KEY) == "upload":
+            _set_source(None)
     if st.sidebar.button("Load Sample Statement", width="stretch"):
-        st.session_state[SOURCE_KEY] = "sample"
+        if st.session_state.get(SOURCE_KEY) != "sample":
+            _set_source("sample")
         st.rerun()
 
     if st.session_state.get(SOURCE_KEY) == "upload" and uploaded is not None:
@@ -200,7 +235,9 @@ def _load_statement() -> tuple[pd.DataFrame, str]:
         except StatementParseError as exc:
             st.sidebar.error(str(exc))
             st.stop()
-    return load_sample_statement(), "Sample statement"
+    if st.session_state.get(SOURCE_KEY) == "sample":
+        return load_sample_statement(), "Sample statement"
+    return None
 
 
 def _date_range(frame: pd.DataFrame) -> tuple[pd.Timestamp, pd.Timestamp]:
@@ -217,6 +254,7 @@ def _date_range(frame: pd.DataFrame) -> tuple[pd.Timestamp, pd.Timestamp]:
 
     chosen = st.sidebar.date_input(
         "Date range",
+        key=DATE_KEY,
         value=(first, last),
         min_value=first,
         max_value=last,
@@ -378,6 +416,7 @@ def _render_ledger(ledger: pd.DataFrame) -> None:
     st.caption(LEDGER_HELP)
     query = st.text_input(
         "Search ledger",
+        key=SEARCH_KEY,
         placeholder="Merchant, category, VPA or narration",
         type="search",
     )
@@ -602,8 +641,21 @@ def ledger_column_config() -> dict[str, Any]:
 
 
 def csv_bytes(ledger: pd.DataFrame) -> bytes:
-    """Encode the currently filtered ledger for download."""
-    return ledger.to_csv(index=False).encode("utf-8")
+    """Encode the filtered ledger as UTF-8 CSV that is safer to open in spreadsheets."""
+    safe = ledger.copy()
+    for column in safe.columns:
+        if not pd.api.types.is_numeric_dtype(safe[column]):
+            safe[column] = safe[column].map(neutralize_formula)
+    return safe.to_csv(index=False).encode("utf-8-sig")
+
+
+def neutralize_formula(value: Any) -> Any:
+    """Prefix text that a spreadsheet could run as a formula with an apostrophe."""
+    if not isinstance(value, str):
+        return value
+    if value.startswith(("\t", "\r")) or value.lstrip().startswith(FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
 
 
 def make_category_figure(totals: pd.DataFrame) -> Figure | None:
@@ -621,8 +673,9 @@ def make_category_figure(totals: pd.DataFrame) -> Figure | None:
     )
     figure.update_traces(
         textinfo="none",
+        hovertext=[display_money(value) for value in totals["total_spent"]],
         hovertemplate=(
-            "<b>%{label}</b><br>Amount: ₹%{value:,.2f}<br>Share: %{percent}<extra></extra>"
+            "<b>%{label}</b><br>Amount: %{hovertext}<br>Share: %{percent}<extra></extra>"
         ),
     )
     figure.update_layout(
