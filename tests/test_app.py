@@ -1,4 +1,5 @@
 import html
+import io
 import tomllib
 from datetime import date
 from pathlib import Path
@@ -20,8 +21,14 @@ APP_PATH = Path(app.__file__).resolve()
 CONFIG_PATH = ROOT / ".streamlit" / "config.toml"
 
 
-def run_app() -> AppTest:
+def open_app() -> AppTest:
     return AppTest.from_file(str(APP_PATH)).run(timeout=60)
+
+
+def run_app() -> AppTest:
+    at = open_app()
+    sidebar_button(at, "Load Sample Statement").click().run(timeout=60)
+    return at
 
 
 def sidebar_button(at: AppTest, label: str):
@@ -69,7 +76,39 @@ def test_no_generated_css_selectors_remote_assets_or_deprecated_apis():
     assert set(app.CATEGORY_COLORS) == set(CATEGORIES)
 
 
-def test_default_app_renders_sample_dashboard():
+def test_welcome_screen_shows_before_any_data_is_loaded():
+    at = open_app()
+
+    assert not at.exception
+    assert [title.value for title in at.title] == [app.APP_TITLE]
+    assert "Load Sample Statement" in at.info[0].value
+    assert not at.dataframe
+
+
+def test_loading_a_new_source_starts_without_old_overrides():
+    at = open_app()
+    at.session_state[app.OVERRIDES_KEY] = {"Netflix": "Other"}
+    sidebar_button(at, "Load Sample Statement").click().run(timeout=60)
+
+    assert not at.exception
+    assert at.session_state[app.OVERRIDES_KEY] == {}
+
+
+@pytest.mark.parametrize("value", ["=1+1", "+1", "-1", "@SUM(A1)", "  =1+1", "\tx", "\rx"])
+def test_csv_export_neutralizes_formulas_but_keeps_numbers(value):
+    frame = pd.DataFrame({"narration": [value], "balance": [-250.5]})
+
+    data = app.csv_bytes(frame)
+    result = pd.read_csv(io.BytesIO(data), encoding="utf-8-sig")
+
+    assert data.startswith(b"\xef\xbb\xbf")
+    assert app.neutralize_formula(value) == f"'{value}"
+    assert result.loc[0, "narration"].startswith("'")
+    assert result.loc[0, "balance"] == -250.5
+    assert frame.loc[0, "narration"] == value
+
+
+def test_loaded_sample_renders_dashboard():
     at = run_app()
     rendered = html_text(at)
 
@@ -338,7 +377,10 @@ def test_category_figure_has_no_slice_labels_and_a_wrapping_html_legend():
     assert figure.data[0].hole == 0.62
     assert figure.data[0].textinfo == "none"
     assert figure.layout.showlegend is False
-    assert "Amount: ₹%{value:,.2f}" in figure.data[0].hovertemplate
+    assert "Amount: %{hovertext}" in figure.data[0].hovertemplate
+    assert list(figure.data[0].hovertext) == [
+        app.format_inr(float(value)) for value in totals["total_spent"]
+    ]
     assert "Share: %{percent}" in figure.data[0].hovertemplate
     assert list(figure.data[0].marker.colors) == [
         app.CATEGORY_COLORS[category] for category in totals["category"]
